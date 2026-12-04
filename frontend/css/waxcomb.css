@@ -38,6 +38,9 @@ th, td { border-bottom: 1px solid var(--line); padding: 8px; text-align: left; f
 .chip { display: inline-block; padding: 2px 10px; border-radius: 999px; background: var(--wax); font-size: .82rem; margin-right: 6px; }
 .chip.warn { background: #f3d7cf; color: var(--danger); }
 .chip.ok { background: #e8f5c7; color: #5a6b2b; }
+.badge-blank { display: inline-block; padding: 1px 8px; border-radius: 999px; background: #efe7dc;
+  color: #8a6d3b; font-size: .78rem; font-weight: 600; border: 1px solid #d8c39a; }
+.gate-code { font-family: ui-monospace, Consolas, monospace; font-weight: 700; color: var(--danger); }
 .status-pill { font-weight: 600; color: var(--honey); }
 .readiness-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .readiness-card { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; }

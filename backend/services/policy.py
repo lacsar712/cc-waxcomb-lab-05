@@ -29,6 +29,31 @@ MIN_EXTRACT_GAP_HOURS = 72.0
 TARGET_BAUM_BAND = (38.0, 45.0)
 BRIX_BAND = (15.0, 22.0)
 
+# 稳定拦阻码：写口 ValueError、hive_gate  readiness 详情、前端掺假芯片三处同码。
+CODE_MOISTURE_BLANK = "E_WC05_MOISTURE_BLANK"
+CODE_SCREEN_DUP = "E_WC05_SCREEN_DUP"
+CODE_BRIX_BLANK = "E_WC05_BRIX_BLANK"
+CODE_HIVE_DRAFT = "E_WC05_HIVE_DRAFT"
+
+
+def is_blank_brix(value: Any) -> bool:
+    """空白指纹：None/空串/非数/<=0 一律视为尚无一滴读数。"""
+    if value in (None, ""):
+        return True
+    try:
+        return float(value) <= 0.0
+    except (TypeError, ValueError):
+        return True
+
+
+def is_measured_moisture(moisture: dict[str, Any] | None) -> bool:
+    """掺假读轨（轨一·主账册）：只认状态「已测」且带正糖度的已落数集合。"""
+    if not moisture:
+        return False
+    if str(moisture.get("status") or "") != "已测":
+        return False
+    return not is_blank_brix(moisture.get("brix"))
+
 
 def validate_status(table: str, status: str) -> None:
     allowed = ALLOWED_STATUS.get(table)
@@ -49,6 +74,8 @@ def assert_target_baum(value: float) -> None:
 
 
 def assert_brix(value: float) -> None:
+    if is_blank_brix(value):
+        raise ValueError(f"{CODE_BRIX_BLANK}：折射槽尚无一滴读数，空白不得记档为已测")
     lo, hi = BRIX_BAND
     if value < lo or value > hi:
         raise ValueError(f"糖度须在 {lo}～{hi} 可记档")
@@ -80,13 +107,20 @@ def can_extract(comb_status: str | None, gap_hours: float, extract_status: str |
 
 def can_refract(hive_status: str | None, moisture_status: str | None) -> tuple[bool, str]:
     if hive_status == "草稿":
-        return False, "草稿蜂群禁开水分折射"
+        return False, f"{CODE_HIVE_DRAFT}：草稿蜂群禁开水分折射"
     return True, "可开水分折射"
 
 
-def can_screen_adulteration(moisture_status: str | None) -> tuple[bool, str]:
+def can_screen_adulteration(
+    moisture_status: str | None, moisture: dict[str, Any] | None = None
+) -> tuple[bool, str]:
+    # 掺假读轨（轨一）：状态「已测」且带正糖度才算已落数；空白（含已测+0）剔出。
+    if moisture is not None:
+        if not is_measured_moisture(moisture):
+            return False, f"{CODE_MOISTURE_BLANK}：水分折射空白（未测或无有效读数）禁掺假筛查"
+        return True, "可开掺假筛查"
     if moisture_status != "已测":
-        return False, "水分未测禁掺假筛查"
+        return False, f"{CODE_MOISTURE_BLANK}：水分未测禁掺假筛查"
     return True, "可开掺假筛查"
 
 

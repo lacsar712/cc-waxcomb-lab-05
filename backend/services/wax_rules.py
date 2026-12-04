@@ -11,6 +11,7 @@ from services.policy import (
     can_sample_comb,
     can_screen_adulteration,
     can_seal_label,
+    is_measured_moisture,
 )
 
 
@@ -44,13 +45,13 @@ def readiness_from_snapshot(snap: dict[str, Any]) -> dict[str, Any]:
     ref_ok, ref_msg = can_refract(_st(hive), _st(moisture))
     checks.append({"code": "refract", "title": "可否折射", "ok": ref_ok, "detail": ref_msg})
 
-    scr_ok, scr_msg = can_screen_adulteration(_st(moisture))
+    scr_ok, scr_msg = can_screen_adulteration(_st(moisture), moisture or None)
     checks.append({"code": "adulteration", "title": "可否筛查", "ok": scr_ok, "detail": scr_msg})
 
     fill_ok, fill_msg = can_open_fill(
         _st(adul),
         _st(comb) == "已抽",
-        _st(moisture) == "已测",
+        is_measured_moisture(moisture or None),
         _st(adul) in ("已清", "退蜜"),
     )
     checks.append({"code": "fill", "title": "可否灌装", "ok": fill_ok, "detail": fill_msg})

@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS adulteration_screen(
   screen_no TEXT NOT NULL, shift_no TEXT NOT NULL, flag TEXT NOT NULL,
   status TEXT NOT NULL, note TEXT, actor TEXT, created_at TEXT, updated_at TEXT
 );
+-- 轨一主账册硬约束：同一班次掺假筛查正式行禁双成（双端抢开筛只落一条）。
+CREATE UNIQUE INDEX IF NOT EXISTS ux_adulteration_screen_shift
+  ON adulteration_screen(shift_no);
 CREATE TABLE IF NOT EXISTS fill_batch(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   fill_no TEXT NOT NULL, shift_no TEXT NOT NULL, liters REAL NOT NULL,
@@ -68,8 +71,10 @@ def now_iso() -> str:
 
 def connect() -> sqlite3.Connection:
     DATA.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.row_factory = sqlite3.Row
+    # 并发抢开筛时让后来者等待写锁，而非立即 operational error。
+    conn.execute("PRAGMA busy_timeout=10000")
     return conn
 
 

@@ -1,10 +1,20 @@
 # -*- coding: utf-8 -*-
-"""蜂巢脾蜜检台 · 掺假筛查（养蜂主链，非渥堆/色牢度/冷链同骨）。"""
+"""蜂巢脾蜜检台 · 掺假筛查（养蜂主链，非渥堆/色牢度/冷链同骨）。
+
+掺假读轨（轨一·蜂群切流主账册）：筛查只认 moisture_refract 的已落数集合
+（status='已测' 且 brix>0），空白指纹剔出并拒回刷；同班筛查正式行唯一。
+"""
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
 from db import audit, connect, now_iso
+from services.policy import (
+    CODE_MOISTURE_BLANK,
+    CODE_SCREEN_DUP,
+    can_screen_adulteration,
+)
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -17,6 +27,14 @@ def get_item(item_id: int) -> dict[str, Any] | None:
     with connect() as conn:
         r = conn.execute("SELECT * FROM adulteration_screen WHERE id=?", (item_id,)).fetchone()
     return dict(r) if r else None
+
+
+def _latest_moisture(conn: sqlite3.Connection, shift_no: str) -> dict[str, Any] | None:
+    row = conn.execute(
+        "SELECT * FROM moisture_refract WHERE shift_no=? ORDER BY id DESC LIMIT 1",
+        (shift_no,),
+    ).fetchone()
+    return dict(row) if row else None
 
 
 def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
@@ -34,20 +52,41 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     if data.get("status") in (None, ""):
         raise ValueError("status不能为空")
 
-
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
-    if 'actor' in ['screen_no', 'shift_no', 'flag', 'status', 'note', 'actor', 'created_at', 'updated_at']:
-        data["actor"] = actor or data.get("actor") or "system"
+    data["actor"] = actor or data.get("actor") or "system"
     cols = ['screen_no', 'shift_no', 'flag', 'status', 'note', 'actor', 'created_at', 'updated_at']
     values = [data.get(c) for c in cols]
     ph = ", ".join("?" for _ in cols)
     with connect() as conn:
-        cur = conn.execute(
-            "INSERT INTO adulteration_screen (" + ", ".join(cols) + ") VALUES (" + ph + ")",
-            values,
+        # 闸口：折射空白（无行/未测/已测但 brix<=0）禁开掺假判读，拒回刷、不落正式行。
+        moisture = _latest_moisture(conn, str(data["shift_no"]))
+        ok, msg = can_screen_adulteration(
+            str(moisture.get("status")) if moisture else None,
+            moisture,
         )
-        conn.commit()
+        if not ok:
+            raise ValueError(msg)
+        # 同窗筛查只落一条：先查重，唯一索引 ux_adulteration_screen_shift 兜底并发。
+        dup = conn.execute(
+            "SELECT id FROM adulteration_screen WHERE shift_no=? LIMIT 1",
+            (data["shift_no"],),
+        ).fetchone()
+        if dup:
+            raise ValueError(
+                f"{CODE_SCREEN_DUP}：班次 {data['shift_no']} 已存在正式筛查行，同窗禁双成"
+            )
+        try:
+            cur = conn.execute(
+                "INSERT INTO adulteration_screen (" + ", ".join(cols) + ") VALUES (" + ph + ")",
+                values,
+            )
+            conn.commit()
+        except sqlite3.IntegrityError:
+            # 双端抢开筛：唯一索引拦下后写者，翻译成业务拦阻，保持账实一致。
+            raise ValueError(
+                f"{CODE_SCREEN_DUP}：班次 {data['shift_no']} 筛查并发冲突，正式行只落一条"
+            )
         item_id = int(cur.lastrowid)
     audit("adulteration_screen", item_id, "create", "掺假筛查写入", actor)
     item = get_item(item_id)

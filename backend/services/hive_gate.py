@@ -3,6 +3,7 @@
 from __future__ import annotations
 from typing import Any
 from db import connect
+from services.policy import is_blank_brix
 from services.wax_rules import readiness_from_snapshot
 
 
@@ -66,6 +67,14 @@ def triage() -> dict[str, Any]:
             hints.append({"kind": "未抽", "ref": row["shift_no"], "text": "巢脾未抽禁摇蜜落桶"})
         for row in conn.execute("SELECT * FROM moisture_refract WHERE status='未测'").fetchall():
             hints.append({"kind": "水分未测", "ref": row["shift_no"], "text": "水分未测禁掺假筛查"})
+        # 假绿补漏：状态写成「已测」却无有效读数（空白指纹）同样禁开筛。
+        for row in conn.execute("SELECT * FROM moisture_refract WHERE status='已测'").fetchall():
+            if is_blank_brix(row["brix"]):
+                hints.append({
+                    "kind": "水分未测",
+                    "ref": row["shift_no"],
+                    "text": "E_WC05_MOISTURE_BLANK：折射空白读数禁掺假筛查",
+                })
         for row in conn.execute("SELECT * FROM adulteration_screen WHERE status IN ('未清','可疑')").fetchall():
             hints.append({"kind": "掺假未清", "ref": row["shift_no"], "text": "掺假未清禁立灌装批"})
         for row in conn.execute("SELECT * FROM adulteration_screen WHERE status='退蜜'").fetchall():

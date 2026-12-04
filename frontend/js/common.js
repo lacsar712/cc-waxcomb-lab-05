@@ -56,9 +56,11 @@ window.WX = {
   },
   renderReadiness(el, readiness) {
     if (!el || !readiness) return;
+    const highlight = (detail) =>
+      String(detail || "").replace(/(E_WC05_[A-Z_]+)/g, '<span class="gate-code">$1</span>');
     const cards = (readiness.checks || []).map(c =>
       `<div class="readiness-card ${c.ok ? "" : "blocked"}"><div class="status-pill">${c.title}</div>` +
-      `<div class="chip ${c.ok ? "ok" : "warn"}">${c.ok ? "可继续" : "阻断"}</div><p class="muted">${c.detail}</p></div>`
+      `<div class="chip ${c.ok ? "ok" : "warn"}">${c.ok ? "可继续" : "阻断"}</div><p class="muted">${highlight(c.detail)}</p></div>`
     ).join("");
     el.innerHTML = `<p>${readiness.summary_zh || ""}</p><div class="readiness-grid">${cards}</div>`;
   },

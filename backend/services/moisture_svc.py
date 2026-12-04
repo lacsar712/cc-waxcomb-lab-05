@@ -1,10 +1,14 @@
 # -*- coding: utf-8 -*-
-"""蜂巢脾蜜检台 · 水分折射（养蜂主链，非渥堆/色牢度/冷链同骨）。"""
+"""蜂巢脾蜜检台 · 水分折射（养蜂主链，非渥堆/色牢度/冷链同骨）。
+
+空白读数（None/空串/非数/<=0）不得以「已测」落账；草稿蜂群禁开折射。
+"""
 from __future__ import annotations
 
 from typing import Any
 
 from db import audit, connect, now_iso
+from services.policy import CODE_HIVE_DRAFT, assert_brix, can_refract, is_blank_brix
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -28,20 +32,38 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         raise ValueError("refract_no不能为空")
     if data.get("shift_no") in (None, ""):
         raise ValueError("shift_no不能为空")
-    if data.get("brix") in (None, ""):
-        raise ValueError("brix不能为空")
     if data.get("status") in (None, ""):
         raise ValueError("status不能为空")
+    # 空白读数（None/空串/非数/<=0）一律剔除，贴统一拦阻码。
+    if is_blank_brix(data.get("brix")):
+        assert_brix(data.get("brix"))
+    # 以「已测」落账还须落在工艺带内。
+    if str(data.get("status")) == "已测":
+        assert_brix(data["brix"])
     data["brix"] = float(data["brix"])
 
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
-    if 'actor' in ['refract_no', 'shift_no', 'brix', 'status', 'note', 'actor', 'created_at', 'updated_at']:
-        data["actor"] = actor or data.get("actor") or "system"
+    data["actor"] = actor or data.get("actor") or "system"
     cols = ['refract_no', 'shift_no', 'brix', 'status', 'note', 'actor', 'created_at', 'updated_at']
     values = [data.get(c) for c in cols]
     ph = ", ".join("?" for _ in cols)
     with connect() as conn:
+        # 草稿蜂群禁开水分折射（沿班次回溯蜂群状态）。
+        shift = conn.execute(
+            "SELECT * FROM harvest_shift WHERE shift_no=? ORDER BY id DESC LIMIT 1",
+            (data["shift_no"],),
+        ).fetchone()
+        hive_status = None
+        if shift:
+            hive = conn.execute(
+                "SELECT * FROM hive_registry WHERE hive_no=? ORDER BY id DESC LIMIT 1",
+                (shift["hive_no"],),
+            ).fetchone()
+            hive_status = hive["status"] if hive else None
+        ref_ok, ref_msg = can_refract(hive_status, str(data.get("status")))
+        if not ref_ok:
+            raise ValueError(ref_msg)
         cur = conn.execute(
             "INSERT INTO moisture_refract (" + ", ".join(cols) + ") VALUES (" + ph + ")",
             values,

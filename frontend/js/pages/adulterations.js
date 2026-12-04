@@ -4,7 +4,11 @@
   const title = "掺假筛查";
   async function refresh() {
     const rows = await WX.get(api);
-    WX.renderTable(document.getElementById("data-table"), rows.items || [], ["id", "status", "note"]);
+    WX.renderTable(
+      document.getElementById("data-table"),
+      rows.items || [],
+      ["id", "screen_no", "shift_no", "flag", "status", "note"]
+    );
     const sum = await WX.get(api + "/summary");
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
   }

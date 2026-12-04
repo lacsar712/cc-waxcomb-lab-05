@@ -2,9 +2,33 @@
 (function () {
   const api = "/api/moistures";
   const title = "水分折射";
+  function isBlank(r) {
+    const b = Number(r && r.brix);
+    return !r || r.status === "未测" || !isFinite(b) || b <= 0;
+  }
+  function renderMoisture(rows) {
+    const el = document.getElementById("data-table");
+    if (!rows || !rows.length) { el.innerHTML = "<p class=\"muted\">暂无数据</p>"; return; }
+    const keys = ["id", "refract_no", "shift_no", "brix", "status", "note"];
+    const head = "<table><thead><tr>" + keys.map(k => `<th>${k}</th>`).join("") + "<th>读数</th></tr></thead><tbody>";
+    const body = rows.map(r => {
+      const blank = isBlank(r);
+      const cells = keys.map(k => {
+        if (k === "status") {
+          return `<td>${r[k] ?? ""}${blank ? ' <span class="badge-blank">空白</span>' : ' <span class="chip ok">已落数</span>'}</td>`;
+        }
+        if (k === "brix") {
+          return `<td>${blank ? '— <span class="badge-blank">空白</span>' : r[k]}</td>`;
+        }
+        return `<td>${r[k] ?? ""}</td>`;
+      }).join("");
+      return "<tr>" + cells + `<td>${blank ? '<span class="chip warn">禁开掺假筛查</span>' : '<span class="chip ok">可对照</span>'}</td></tr>`;
+    }).join("");
+    el.innerHTML = head + body + "</tbody></table>";
+  }
   async function refresh() {
     const rows = await WX.get(api);
-    WX.renderTable(document.getElementById("data-table"), rows.items || [], ["id", "status", "note"]);
+    renderMoisture(rows.items || []);
     const sum = await WX.get(api + "/summary");
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
   }
